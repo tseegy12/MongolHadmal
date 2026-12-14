@@ -32,7 +32,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     public static final String PREFS = "cfg";
-    public static final String DEFAULT_MODEL = "gemini-2.5-flash";
+    public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
     static final String[] LANG_NAMES = {
             "Автоматаар таних", "Хятад", "Англи", "Орос", "Испани (Колумб)"
@@ -102,8 +102,17 @@ public class MainActivity extends Activity {
 
         root.addView(label("Бичлэгийн хэл"));
         langSpinner = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, LANG_NAMES);
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, LANG_NAMES) {
+            @Override
+            public View getView(int pos, View convert, android.view.ViewGroup parent) {
+                View v = super.getView(pos, convert, parent);
+                ((TextView) v).setTextColor(keyEdit.getCurrentTextColor());
+                ((TextView) v).setTextSize(18);
+                return v;
+            }
+        };
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         langSpinner.setAdapter(ad);
         langSpinner.setSelection(Math.min(prefs.getInt("lang", 0), LANG_NAMES.length - 1));
         root.addView(langSpinner);

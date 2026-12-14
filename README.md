@@ -20,4 +20,4 @@
 ## Тохиргоо
 
 - API түлхүүр: https://aistudio.google.com/apikey
-- Загварыг (model) аппын дотроос сольж болно. Анхдагч нь `gemini-2.5-flash`.
+- Загварыг (model) аппын дотроос сольж болно. Анхдагч нь `gemini-3.5-flash-lite`.
