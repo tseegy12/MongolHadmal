@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
         root.addView(chunkLabel);
         chunkBar = new SeekBar(this);
         chunkBar.setMax(8);                                // 2..10 секунд
-        chunkBar.setProgress(prefs.getInt("chunk", 5) - 2);
+        chunkBar.setProgress(prefs.getInt("chunk", 3) - 2);
         chunkBar.setOnSeekBarChangeListener(simpleSeek(() -> updateLabels()));
         root.addView(chunkBar);
 

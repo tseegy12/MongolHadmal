@@ -55,7 +55,10 @@ public class CaptureService extends Service {
     private Thread captureThread;
     private Thread workerThread;
     private volatile boolean active = false;
-    private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(2);
+    private final ArrayBlockingQueue<Object[]> queue = new ArrayBlockingQueue<>(3);
+    private final java.util.concurrent.atomic.AtomicLong seqGen = new java.util.concurrent.atomic.AtomicLong();
+    private long shownSeq = -1;
+    private Thread workerThread2;
 
     private WindowManager wm;
     private TextView overlay;
@@ -87,7 +90,7 @@ public class CaptureService extends Service {
         apiKey = p.getString("apiKey", "");
         model = p.getString("model", MainActivity.DEFAULT_MODEL);
         langHint = MainActivity.LANG_HINTS[Math.max(0, Math.min(p.getInt("lang", 0), MainActivity.LANG_HINTS.length - 1))];
-        chunkSec = p.getInt("chunk", 5);
+        chunkSec = p.getInt("chunk", 3);
         textSize = p.getInt("textSize", 18);
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -149,8 +152,8 @@ public class CaptureService extends Service {
     private void captureLoop() {
         final int block = Gemini.SAMPLE_RATE / 10;            // 0.1 секунд
         final int minSamples = Gemini.SAMPLE_RATE * chunkSec;  // хамгийн бага урт
-        final int maxSamples = minSamples * 2;                 // хамгийн их урт
-        final double quiet = 300;                              // нам гүм гэж үзэх RMS
+        final int maxSamples = minSamples + Gemini.SAMPLE_RATE * 3 / 2; // хамгийн их урт (+1.5 сек)
+        final double quiet = 600;                              // нам гүм гэж үзэх RMS
         final double speech = 250;                             // хэсэгт дуу байгаа эсэх
 
         short[] buf = new short[block];
@@ -177,10 +180,10 @@ public class CaptureService extends Service {
             if (cut) {
                 double rms = Math.sqrt(energy / samples);
                 if (rms > speech) {
-                    byte[] pcm = chunk.toByteArray();
-                    if (!queue.offer(pcm)) {       // хоцорвол хамгийн хуучныг хаяна
+                    Object[] item = {seqGen.getAndIncrement(), chunk.toByteArray()};
+                    if (!queue.offer(item)) {      // хоцорвол хамгийн хуучныг хаяна
                         queue.poll();
-                        queue.offer(pcm);
+                        queue.offer(item);
                     }
                 }
                 chunk.reset();
@@ -193,29 +196,40 @@ public class CaptureService extends Service {
     // ---------------- Орчуулга ----------------
 
     private void startWorker() {
-        workerThread = new Thread(() -> {
-            while (active) {
-                byte[] pcm;
-                try {
-                    pcm = queue.poll(500, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException e) {
-                    break;
-                }
-                if (pcm == null) continue;
-                try {
-                    String ctx = (prevSub + "\n" + lastSub).trim();
-                    String mn = Gemini.translateAudio(apiKey, model, pcm, langHint, ctx);
-                    if (!mn.isEmpty()) {
-                        prevSub = lastSub;
-                        lastSub = mn;
-                        setSubtitle(null, false);
-                    }
-                } catch (Exception e) {
-                    setSubtitle("Алдаа: " + e.getMessage(), true);
-                }
-            }
-        }, "translate");
+        workerThread = new Thread(this::workerLoop, "translate1");
+        workerThread2 = new Thread(this::workerLoop, "translate2");
         workerThread.start();
+        workerThread2.start();
+    }
+
+    /** Хоёр урсгал зэрэг орчуулна; дарааллаа алдсан хоцорсон хариуг хаяна. */
+    private void workerLoop() {
+        while (active) {
+            Object[] item;
+            try {
+                item = queue.poll(500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                break;
+            }
+            if (item == null) continue;
+            long seq = (Long) item[0];
+            byte[] pcm = (byte[]) item[1];
+            try {
+                String ctx;
+                synchronized (this) { ctx = (prevSub + "\n" + lastSub).trim(); }
+                String mn = Gemini.translateAudio(apiKey, model, pcm, langHint, ctx);
+                if (mn.isEmpty()) continue;
+                synchronized (this) {
+                    if (seq <= shownSeq) continue;
+                    shownSeq = seq;
+                    prevSub = lastSub;
+                    lastSub = mn;
+                }
+                setSubtitle(null, false);
+            } catch (Exception e) {
+                setSubtitle("Алдаа: " + e.getMessage(), true);
+            }
+        }
     }
 
     // ---------------- Хадмалын цонх ----------------
@@ -329,6 +343,7 @@ public class CaptureService extends Service {
             try { captureThread.join(500); } catch (InterruptedException ignored) {}
         }
         if (workerThread != null) workerThread.interrupt();
+        if (workerThread2 != null) workerThread2.interrupt();
         if (recorder != null) {
             try { recorder.stop(); } catch (Exception ignored) {}
             recorder.release();

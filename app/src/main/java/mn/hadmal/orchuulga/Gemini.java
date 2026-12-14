@@ -45,7 +45,7 @@ public final class Gemini {
                 .put(new JSONObject().put("text", prompt));
         JSONObject body = new JSONObject()
                 .put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)))
-                .put("generationConfig", new JSONObject().put("temperature", 0.2));
+                .put("generationConfig", new JSONObject().put("temperature", 0.2).put("maxOutputTokens", 300));
 
         String out = call(apiKey, model, body).trim();
         if (out.equals("-") || out.equals("—")) return "";
@@ -67,7 +67,7 @@ public final class Gemini {
         try {
             c.setRequestMethod("POST");
             c.setConnectTimeout(15000);
-            c.setReadTimeout(60000);
+            c.setReadTimeout(30000);
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setRequestProperty("x-goog-api-key", apiKey.trim());
